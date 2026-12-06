@@ -7,7 +7,7 @@ dotenv.config();
 const App = express();
 App.use(
   cors({
-    origin: "https://endearing-arithmetic-fd08ce.netlify.app/signup",
+    origin: "https://endearing-arithmetic-fd08ce.netlify.app",
     credentials: true,
   }),
 );
