@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "nodemon --watch . --ext ts --exec \"tsx -r dotenv/config\" index.ts",
-    "src": "nodemon -r dotenv/config index.ts",
+    "src": " node -r dotenv/config index.ts",
     "build": "tsc",
     "start": "node dist/index.js"
   },
