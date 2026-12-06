@@ -105,7 +105,7 @@
 // //# sourceMappingURL=pdfController.js.map
 
 import fs from "fs";
-import pdf from "pdf-parse";
+import { PDFParse } from "pdf-parse";
 import groq from "../Utils/grog.js";
 
 const extractPDFText = async (req, res) => {
@@ -120,6 +120,7 @@ const extractPDFText = async (req, res) => {
 
     console.log("Resume upload started:", req.file.originalname);
 
+    // 2. Read PDF buffer
     const pdfBuffer = req.file.buffer
       ? req.file.buffer
       : await fs.promises.readFile(req.file.path);
@@ -131,7 +132,7 @@ const extractPDFText = async (req, res) => {
       });
     }
 
-    // 2. Validate PDF signature
+    // 3. Validate PDF signature
     const pdfSignature = pdfBuffer.subarray(0, 5).toString("ascii");
 
     if (pdfSignature !== "%PDF-") {
@@ -141,23 +142,29 @@ const extractPDFText = async (req, res) => {
       });
     }
 
-    // 3. Extract PDF text using pdf-parse
+    // 4. Extract text using pdf-parse v2
     let resumeText = "";
 
+    const parser = new PDFParse({
+      data: pdfBuffer,
+    });
+
     try {
-      const pdfData = await pdf(pdfBuffer);
+      const pdfData = await parser.getText();
+
       resumeText = pdfData.text || "";
 
-      console.log("PDF pages:", pdfData.numpages);
+      console.log("PDF pages:", pdfData.total);
       console.log("Extracted characters:", resumeText.length);
     } catch (pdfError) {
       console.error("PDF EXTRACTION ERROR:", pdfError);
 
       return res.status(400).json({
         success: false,
-        message:
-          "Unable to read this PDF. Please upload another text-based PDF.",
+        message: "Unable to read this PDF. Please upload another PDF.",
       });
+    } finally {
+      await parser.destroy();
     }
 
     if (!resumeText.trim()) {
@@ -170,12 +177,12 @@ const extractPDFText = async (req, res) => {
 
     console.log("PDF text extracted successfully");
 
-    // 4. Check Groq API configuration
+    // 5. Check Groq API configuration
     if (!process.env.GROQ_API_KEY) {
       throw new Error("GROQ_API_KEY is missing from environment variables");
     }
 
-    // 5. Generate personalized interview
+    // 6. Generate personalized interview questions
     const completion = await groq.chat.completions.create({
       model: "openai/gpt-oss-120b",
 
@@ -187,7 +194,7 @@ You are a professional, friendly and experienced technical interviewer.
 
 Your task is to analyze a candidate's resume and prepare a personalized interview.
 
-STEP 1: IDENTIFY CANDIDATE
+STEP 1: IDENTIFY THE CANDIDATE
 - Extract the candidate's actual full name from the resume.
 - Never invent a name.
 - If the name is unavailable, use "Candidate".
@@ -196,9 +203,9 @@ STEP 2: INTRODUCTION
 - Greet the candidate by name.
 - Welcome them to the interview.
 - Tell them that you have reviewed their resume.
-- Ask them: "Could you please introduce yourself?"
+- Ask: "Could you please introduce yourself?"
 - This must be the first interview question.
-- Do not include this introduction in the 10 technical questions.
+- Do not include the introduction in the 10 technical questions.
 
 STEP 3: GENERATE 10 PERSONALIZED QUESTIONS
 
@@ -259,12 +266,13 @@ Generate the personalized interview JSON.
 
       temperature: 0.3,
       max_completion_tokens: 3000,
+
       response_format: {
         type: "json_object",
       },
     });
 
-    // 6. Validate AI response
+    // 7. Validate Groq response
     const aiResponse = completion.choices[0]?.message?.content;
 
     if (!aiResponse) {
@@ -277,9 +285,11 @@ Generate the personalized interview JSON.
       aiData = JSON.parse(aiResponse);
     } catch (error) {
       console.error("Invalid Groq JSON:", aiResponse);
+
       throw new Error("Groq returned invalid JSON");
     }
 
+    // 8. Validate interview data
     if (
       !aiData.candidateName ||
       !aiData.greeting ||
@@ -290,9 +300,9 @@ Generate the personalized interview JSON.
       throw new Error("AI returned an incomplete interview response");
     }
 
-    // Validate every question
     const validQuestions = aiData.questions.every(
       (question) =>
+        question &&
         question.id &&
         question.question &&
         question.topic &&
@@ -306,7 +316,7 @@ Generate the personalized interview JSON.
 
     console.log("Interview generated successfully:", aiData.candidateName);
 
-    // 7. Return successful response
+    // 9. Return successful response
     return res.status(200).json({
       success: true,
       message: "Resume analyzed successfully",
@@ -316,6 +326,9 @@ Generate the personalized interview JSON.
       introductionQuestion: aiData.introductionQuestion,
 
       questions: aiData.questions,
+
+      // Preserve extracted text for frontend compatibility
+      text: resumeText,
     });
   } catch (error) {
     console.error("========== RESUME PROCESSING ERROR ==========");
@@ -325,7 +338,7 @@ Generate the personalized interview JSON.
     console.error("Stack:", error.stack);
     console.error("==============================================");
 
-    // 8. Handle Groq API errors
+    // Groq authentication error
     if (error.status === 401 || error.status === 403) {
       return res.status(502).json({
         success: false,
@@ -333,6 +346,7 @@ Generate the personalized interview JSON.
       });
     }
 
+    // Groq rate limit
     if (error.status === 429) {
       return res.status(503).json({
         success: false,
@@ -340,6 +354,7 @@ Generate the personalized interview JSON.
       });
     }
 
+    // Groq server error
     if (error.status >= 500) {
       return res.status(502).json({
         success: false,
@@ -353,7 +368,7 @@ Generate the personalized interview JSON.
       error: process.env.NODE_ENV === "development" ? error.message : undefined,
     });
   } finally {
-    // 9. Remove temporary uploaded file
+    // 10. Delete temporary uploaded file
     if (req.file?.path) {
       await fs.promises.unlink(req.file.path).catch((error) => {
         console.error("Temporary PDF cleanup failed:", error.message);
