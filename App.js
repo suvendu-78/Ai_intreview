@@ -5,17 +5,25 @@ import cookieParser from "cookie-parser";
 import { rateLimit } from "express-rate-limit";
 dotenv.config();
 const App = express();
-App.use(cors({
+App.use(
+  cors({
     origin: "http://localhost:5173",
     credentials: true,
-}));
+  }),
+);
 const limiter = rateLimit({
-    windowMs: 15 * 60 * 1000, // 15 minutes
-    limit: 50, // Limit each IP to 100 requests per `window` (here, per 15 minutes).
-    standardHeaders: "draft-8", // draft-6: `RateLimit-*` headers; draft-7 & draft-8: combined `RateLimit` header
-    legacyHeaders: false, // Disable the `X-RateLimit-*` headers.
-    ipv6Subnet: 56, // Set to 60 or 64 to be less aggressive, or 52 or 48 to be more aggressive
-    // store: ... , // Redis, Memcached, etc. See below.
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 50, // Limit each IP to 100 requests per `window` (here, per 15 minutes).
+  standardHeaders: "draft-8", // draft-6: `RateLimit-*` headers; draft-7 & draft-8: combined `RateLimit` header
+  legacyHeaders: false, // Disable the `X-RateLimit-*` headers.
+  ipv6Subnet: 56, // Set to 60 or 64 to be less aggressive, or 52 or 48 to be more aggressive
+  // store: ... , // Redis, Memcached, etc. See below.
+});
+App.get("/", (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "AI Interview Backend is running!",
+  });
 });
 App.use(limiter);
 App.use(express.json({ limit: "50mb" }));
