@@ -105,11 +105,12 @@
 // //# sourceMappingURL=pdfController.js.map
 
 import fs from "fs";
-import PDFParser from "pdf2json";
+import pdf from "pdf-parse";
 import groq from "../Utils/grog.js";
 
 const extractPDFText = async (req, res) => {
   try {
+    // 1. Validate uploaded PDF
     if (!req.file) {
       return res.status(400).json({
         success: false,
@@ -117,99 +118,246 @@ const extractPDFText = async (req, res) => {
       });
     }
 
+    console.log("Resume upload started:", req.file.originalname);
+
     const pdfBuffer = req.file.buffer
       ? req.file.buffer
       : await fs.promises.readFile(req.file.path);
 
-    const parser = new PDFParser();
-
-    const resumeText = await new Promise((resolve, reject) => {
-      parser.on("pdfParser_dataError", (error) => {
-        reject(error.parserError || error);
+    if (!pdfBuffer || pdfBuffer.length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "Uploaded PDF is empty",
       });
+    }
 
-      parser.on("pdfParser_dataReady", () => {
-        try {
-          const text = parser.getRawTextContent();
-          resolve(text);
-        } catch (error) {
-          reject(error);
-        }
+    // 2. Validate PDF signature
+    const pdfSignature = pdfBuffer.subarray(0, 5).toString("ascii");
+
+    if (pdfSignature !== "%PDF-") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid PDF file. Please upload a valid PDF.",
       });
+    }
 
-      parser.parseBuffer(pdfBuffer);
-    });
+    // 3. Extract PDF text using pdf-parse
+    let resumeText = "";
+
+    try {
+      const pdfData = await pdf(pdfBuffer);
+      resumeText = pdfData.text || "";
+
+      console.log("PDF pages:", pdfData.numpages);
+      console.log("Extracted characters:", resumeText.length);
+    } catch (pdfError) {
+      console.error("PDF EXTRACTION ERROR:", pdfError);
+
+      return res.status(400).json({
+        success: false,
+        message:
+          "Unable to read this PDF. Please upload another text-based PDF.",
+      });
+    }
 
     if (!resumeText.trim()) {
       return res.status(400).json({
         success: false,
-        message: "Could not extract text from PDF",
+        message:
+          "No readable text found. Please upload a text-based resume PDF.",
       });
     }
 
+    console.log("PDF text extracted successfully");
+
+    // 4. Check Groq API configuration
+    if (!process.env.GROQ_API_KEY) {
+      throw new Error("GROQ_API_KEY is missing from environment variables");
+    }
+
+    // 5. Generate personalized interview
     const completion = await groq.chat.completions.create({
       model: "openai/gpt-oss-120b",
+
       messages: [
         {
           role: "system",
           content: `
-You are an expert technical interviewer.
+You are a professional, friendly and experienced technical interviewer.
 
-Analyze the candidate's resume and generate exactly 10
-personalized interview questions.
+Your task is to analyze a candidate's resume and prepare a personalized interview.
 
-Return valid JSON in this format:
+STEP 1: IDENTIFY CANDIDATE
+- Extract the candidate's actual full name from the resume.
+- Never invent a name.
+- If the name is unavailable, use "Candidate".
+
+STEP 2: INTRODUCTION
+- Greet the candidate by name.
+- Welcome them to the interview.
+- Tell them that you have reviewed their resume.
+- Ask them: "Could you please introduce yourself?"
+- This must be the first interview question.
+- Do not include this introduction in the 10 technical questions.
+
+STEP 3: GENERATE 10 PERSONALIZED QUESTIONS
+
+Generate exactly 10 questions based on the candidate's resume.
+
+Question requirements:
+- Questions must be based on actual resume skills.
+- Ask about the candidate's projects and implementation.
+- Include technical concepts and practical scenarios.
+- Include coding and problem-solving questions where relevant.
+- Include backend, frontend, database and API questions only when supported by the resume.
+- Ask about architecture and technical decisions.
+- Start with easy questions and gradually increase difficulty.
+- Avoid repetitive or unrelated questions.
+- Keep questions natural and concise.
+
+INTERVIEW ORDER:
+1. Greet the candidate.
+2. Ask for self-introduction.
+3. Ask the 10 generated questions one by one.
+4. Wait for the candidate's answer before asking the next question.
+
+RETURN ONLY VALID JSON:
+
 {
+  "candidateName": "Candidate full name",
+  "greeting": "Hello Candidate! Welcome to your interview. I have reviewed your resume. Let's begin with a quick introduction.",
+  "introductionQuestion": "Could you please introduce yourself?",
   "questions": [
     {
       "id": 1,
       "question": "Question here",
       "topic": "React",
       "difficulty": "Easy",
-      "reason": "Reason here"
+      "reason": "Reason this question is relevant to the resume"
     }
   ]
 }
+
+IMPORTANT:
+- Return exactly 10 question objects.
+- Use valid JSON.
+- Do not return Markdown.
+- Do not add explanations outside JSON.
           `,
         },
         {
           role: "user",
-          content: `Generate interview questions based on this resume:\n${resumeText.slice(0, 15000)}`,
+          content: `
+Analyze this candidate's resume:
+
+${resumeText.slice(0, 15000)}
+
+Generate the personalized interview JSON.
+          `,
         },
       ],
+
       temperature: 0.3,
-      max_completion_tokens: 1800,
-      response_format: { type: "json_object" },
+      max_completion_tokens: 3000,
+      response_format: {
+        type: "json_object",
+      },
     });
 
+    // 6. Validate AI response
     const aiResponse = completion.choices[0]?.message?.content;
 
     if (!aiResponse) {
-      throw new Error("AI did not return a response");
+      throw new Error("Groq returned an empty response");
     }
 
-    const aiData = JSON.parse(aiResponse);
+    let aiData;
 
-    if (!Array.isArray(aiData.questions) || aiData.questions.length === 0) {
-      throw new Error("Invalid AI response");
+    try {
+      aiData = JSON.parse(aiResponse);
+    } catch (error) {
+      console.error("Invalid Groq JSON:", aiResponse);
+      throw new Error("Groq returned invalid JSON");
     }
 
+    if (
+      !aiData.candidateName ||
+      !aiData.greeting ||
+      !aiData.introductionQuestion ||
+      !Array.isArray(aiData.questions) ||
+      aiData.questions.length !== 10
+    ) {
+      throw new Error("AI returned an incomplete interview response");
+    }
+
+    // Validate every question
+    const validQuestions = aiData.questions.every(
+      (question) =>
+        question.id &&
+        question.question &&
+        question.topic &&
+        question.difficulty &&
+        question.reason,
+    );
+
+    if (!validQuestions) {
+      throw new Error("AI generated incomplete interview questions");
+    }
+
+    console.log("Interview generated successfully:", aiData.candidateName);
+
+    // 7. Return successful response
     return res.status(200).json({
       success: true,
       message: "Resume analyzed successfully",
-      text: resumeText,
+
+      candidateName: aiData.candidateName,
+      greeting: aiData.greeting,
+      introductionQuestion: aiData.introductionQuestion,
+
       questions: aiData.questions,
     });
   } catch (error) {
-    console.error("Resume AI Error:", error);
+    console.error("========== RESUME PROCESSING ERROR ==========");
+    console.error("Message:", error.message);
+    console.error("Status:", error.status);
+    console.error("Code:", error.code);
+    console.error("Stack:", error.stack);
+    console.error("==============================================");
+
+    // 8. Handle Groq API errors
+    if (error.status === 401 || error.status === 403) {
+      return res.status(502).json({
+        success: false,
+        message: "AI authentication failed. Check your Groq API key.",
+      });
+    }
+
+    if (error.status === 429) {
+      return res.status(503).json({
+        success: false,
+        message: "AI rate limit reached. Please try again later.",
+      });
+    }
+
+    if (error.status >= 500) {
+      return res.status(502).json({
+        success: false,
+        message: "AI service is temporarily unavailable.",
+      });
+    }
 
     return res.status(500).json({
       success: false,
       message: "Resume processing failed",
+      error: process.env.NODE_ENV === "development" ? error.message : undefined,
     });
   } finally {
+    // 9. Remove temporary uploaded file
     if (req.file?.path) {
-      await fs.promises.unlink(req.file.path).catch(console.error);
+      await fs.promises.unlink(req.file.path).catch((error) => {
+        console.error("Temporary PDF cleanup failed:", error.message);
+      });
     }
   }
 };

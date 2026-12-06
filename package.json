@@ -19,7 +19,7 @@
     "groq-sdk": "^1.6.0",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
-    "pdf2json": "^4.0.3",
+    "pdf-parse": "^2.4.5",
     "pg": "^8.23.1"
   },
   "devDependencies": {
