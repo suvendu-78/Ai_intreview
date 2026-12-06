@@ -105,8 +105,11 @@
 // //# sourceMappingURL=pdfController.js.map
 
 import fs from "fs";
-import { PDFParse } from "pdf-parse";
+import { createRequire } from "module";
 import groq from "../Utils/grog.js";
+
+const require = createRequire(import.meta.url);
+const pdf = require("pdf-parse");
 
 const extractPDFText = async (req, res) => {
   try {
@@ -120,10 +123,12 @@ const extractPDFText = async (req, res) => {
 
     console.log("Resume upload started:", req.file.originalname);
 
-    // 2. Read PDF buffer
+    // 2. Read PDF buffer (Memory or Disk Storage)
     const pdfBuffer = req.file.buffer
       ? req.file.buffer
-      : await fs.promises.readFile(req.file.path);
+      : req.file.path
+        ? await fs.promises.readFile(req.file.path)
+        : null;
 
     if (!pdfBuffer || pdfBuffer.length === 0) {
       return res.status(400).json({
@@ -142,36 +147,31 @@ const extractPDFText = async (req, res) => {
       });
     }
 
-    // 4. Extract text using pdf-parse v2
+    // 4. Extract PDF text using pdf-parse v1.1.1
     let resumeText = "";
 
-    const parser = new PDFParse({
-      data: pdfBuffer,
-    });
-
     try {
-      const pdfData = await parser.getText();
+      const pdfData = await pdf(pdfBuffer);
 
       resumeText = pdfData.text || "";
 
-      console.log("PDF pages:", pdfData.total);
+      console.log("PDF pages:", pdfData.numpages);
       console.log("Extracted characters:", resumeText.length);
     } catch (pdfError) {
       console.error("PDF EXTRACTION ERROR:", pdfError);
 
       return res.status(400).json({
         success: false,
-        message: "Unable to read this PDF. Please upload another PDF.",
+        message:
+          "Unable to read this PDF. Please upload another text-based PDF.",
       });
-    } finally {
-      await parser.destroy();
     }
 
-    if (!resumeText.trim()) {
+    if (!resumeText.trim() || resumeText.trim().length < 50) {
       return res.status(400).json({
         success: false,
         message:
-          "No readable text found. Please upload a text-based resume PDF.",
+          "Could not extract sufficient text. Please upload a readable resume PDF.",
       });
     }
 
@@ -182,7 +182,7 @@ const extractPDFText = async (req, res) => {
       throw new Error("GROQ_API_KEY is missing from environment variables");
     }
 
-    // 6. Generate personalized interview questions
+    // 6. Generate personalized interview using Groq
     const completion = await groq.chat.completions.create({
       model: "openai/gpt-oss-120b",
 
@@ -192,40 +192,45 @@ const extractPDFText = async (req, res) => {
           content: `
 You are a professional, friendly and experienced technical interviewer.
 
-Your task is to analyze a candidate's resume and prepare a personalized interview.
+Analyze the candidate's resume and prepare a personalized interview.
 
-STEP 1: IDENTIFY THE CANDIDATE
+STEP 1: IDENTIFY CANDIDATE
+
 - Extract the candidate's actual full name from the resume.
-- Never invent a name.
-- If the name is unavailable, use "Candidate".
+- Never invent a candidate's name.
+- If the name cannot be identified, use "Candidate".
 
 STEP 2: INTRODUCTION
-- Greet the candidate by name.
+
+- Greet the candidate using their name.
 - Welcome them to the interview.
-- Tell them that you have reviewed their resume.
+- Mention that you have reviewed their resume.
 - Ask: "Could you please introduce yourself?"
 - This must be the first interview question.
-- Do not include the introduction in the 10 technical questions.
+- Do not count the introduction as one of the 10 technical questions.
 
 STEP 3: GENERATE 10 PERSONALIZED QUESTIONS
 
 Generate exactly 10 questions based on the candidate's resume.
 
 Question requirements:
-- Questions must be based on actual resume skills.
-- Ask about the candidate's projects and implementation.
-- Include technical concepts and practical scenarios.
-- Include coding and problem-solving questions where relevant.
-- Include backend, frontend, database and API questions only when supported by the resume.
-- Ask about architecture and technical decisions.
-- Start with easy questions and gradually increase difficulty.
-- Avoid repetitive or unrelated questions.
-- Keep questions natural and concise.
 
-INTERVIEW ORDER:
+- Questions must be based on actual resume skills.
+- Ask about technical skills and projects.
+- Include practical implementation scenarios.
+- Include coding and problem-solving questions where relevant.
+- Include frontend, backend, database and API questions only when supported by the resume.
+- Ask about project architecture and technical decisions.
+- Progress from easy to medium to difficult.
+- Avoid repetitive and unrelated questions.
+- Keep questions natural and concise.
+- Do not invent skills or experience.
+
+INTERVIEW FLOW:
+
 1. Greet the candidate.
 2. Ask for self-introduction.
-3. Ask the 10 generated questions one by one.
+3. Ask the 10 technical questions one by one.
 4. Wait for the candidate's answer before asking the next question.
 
 RETURN ONLY VALID JSON:
@@ -237,15 +242,16 @@ RETURN ONLY VALID JSON:
   "questions": [
     {
       "id": 1,
-      "question": "Question here",
+      "question": "Question text",
       "topic": "React",
       "difficulty": "Easy",
-      "reason": "Reason this question is relevant to the resume"
+      "reason": "Why this question is relevant to the resume"
     }
   ]
 }
 
 IMPORTANT:
+
 - Return exactly 10 question objects.
 - Use valid JSON.
 - Do not return Markdown.
@@ -259,7 +265,7 @@ Analyze this candidate's resume:
 
 ${resumeText.slice(0, 15000)}
 
-Generate the personalized interview JSON.
+Identify the candidate and generate the personalized interview JSON.
           `,
         },
       ],
@@ -272,13 +278,14 @@ Generate the personalized interview JSON.
       },
     });
 
-    // 7. Validate Groq response
+    // 7. Get AI response
     const aiResponse = completion.choices[0]?.message?.content;
 
     if (!aiResponse) {
       throw new Error("Groq returned an empty response");
     }
 
+    // 8. Parse AI JSON
     let aiData;
 
     try {
@@ -289,7 +296,7 @@ Generate the personalized interview JSON.
       throw new Error("Groq returned invalid JSON");
     }
 
-    // 8. Validate interview data
+    // 9. Validate generated interview
     if (
       !aiData.candidateName ||
       !aiData.greeting ||
@@ -316,7 +323,7 @@ Generate the personalized interview JSON.
 
     console.log("Interview generated successfully:", aiData.candidateName);
 
-    // 9. Return successful response
+    // 10. Return response to frontend
     return res.status(200).json({
       success: true,
       message: "Resume analyzed successfully",
@@ -327,7 +334,7 @@ Generate the personalized interview JSON.
 
       questions: aiData.questions,
 
-      // Preserve extracted text for frontend compatibility
+      // Preserve extracted resume text
       text: resumeText,
     });
   } catch (error) {
@@ -368,7 +375,7 @@ Generate the personalized interview JSON.
       error: process.env.NODE_ENV === "development" ? error.message : undefined,
     });
   } finally {
-    // 10. Delete temporary uploaded file
+    // 11. Delete temporary uploaded PDF
     if (req.file?.path) {
       await fs.promises.unlink(req.file.path).catch((error) => {
         console.error("Temporary PDF cleanup failed:", error.message);
