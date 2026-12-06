@@ -7,7 +7,7 @@ dotenv.config();
 const App = express();
 App.use(
   cors({
-    origin: "https://endearing-arithmetic-fd08ce.netlify.app",
+    origin: "https://mockiintervieai.netlify.app",
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization"],
