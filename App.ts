@@ -9,6 +9,8 @@ App.use(
   cors({
     origin: "https://endearing-arithmetic-fd08ce.netlify.app",
     credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
   }),
 );
 
