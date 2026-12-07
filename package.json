@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "nodemon --watch . --ext ts --exec \"tsx -r dotenv/config\" server.ts",
+    "dev": "nodemon --watch . --ext ts --exec \"tsx -r dotenv/config\" index.ts",
     "src": "node -r dotenv/config dist/server.js",
     "build": "tsc",
     "start": "node dist/server.js"
