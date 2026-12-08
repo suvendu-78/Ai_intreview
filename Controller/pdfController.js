@@ -1,11 +1,9 @@
-import fs from "fs";
 import { createRequire } from "module";
 import groq from "../Utils/grog.js";
 const require = createRequire(import.meta.url);
 const pdf = require("pdf-parse");
 const extractPDFText = async (req, res) => {
     try {
-        // 1. Validate uploaded PDF
         if (!req.file) {
             return res.status(400).json({
                 success: false,
@@ -13,19 +11,13 @@ const extractPDFText = async (req, res) => {
             });
         }
         console.log("Resume upload started:", req.file.originalname);
-        // 2. Read PDF buffer (Memory or Disk Storage)
-        const pdfBuffer = req.file.buffer
-            ? req.file.buffer
-            : req.file.path
-                ? await fs.promises.readFile(req.file.path)
-                : null;
+        const pdfBuffer = req.file.buffer;
         if (!pdfBuffer || pdfBuffer.length === 0) {
             return res.status(400).json({
                 success: false,
                 message: "Uploaded PDF is empty",
             });
         }
-        // 3. Validate PDF signature
         const pdfSignature = pdfBuffer.subarray(0, 5).toString("ascii");
         if (pdfSignature !== "%PDF-") {
             return res.status(400).json({
@@ -33,7 +25,6 @@ const extractPDFText = async (req, res) => {
                 message: "Invalid PDF file. Please upload a valid PDF.",
             });
         }
-        // 4. Extract PDF text using pdf-parse v1.1.1
         let resumeText = "";
         try {
             const pdfData = await pdf(pdfBuffer);
@@ -55,11 +46,9 @@ const extractPDFText = async (req, res) => {
             });
         }
         console.log("PDF text extracted successfully");
-        // 5. Check Groq API configuration
         if (!process.env.GROQ_API_KEY) {
             throw new Error("GROQ_API_KEY is missing from environment variables");
         }
-        // 6. Generate personalized interview using Groq
         const completion = await groq.chat.completions.create({
             model: "openai/gpt-oss-120b",
             messages: [
@@ -151,12 +140,10 @@ Identify the candidate and generate the personalized interview JSON.
                 type: "json_object",
             },
         });
-        // 7. Get AI response
         const aiResponse = completion.choices[0]?.message?.content;
         if (!aiResponse) {
             throw new Error("Groq returned an empty response");
         }
-        // 8. Parse AI JSON
         let aiData;
         try {
             aiData = JSON.parse(aiResponse);
@@ -165,7 +152,6 @@ Identify the candidate and generate the personalized interview JSON.
             console.error("Invalid Groq JSON:", aiResponse);
             throw new Error("Groq returned invalid JSON");
         }
-        // 9. Validate generated interview
         if (!aiData.candidateName ||
             !aiData.greeting ||
             !aiData.introductionQuestion ||
@@ -183,7 +169,6 @@ Identify the candidate and generate the personalized interview JSON.
             throw new Error("AI generated incomplete interview questions");
         }
         console.log("Interview generated successfully:", aiData.candidateName);
-        // 10. Return response to frontend
         return res.status(200).json({
             success: true,
             message: "Resume analyzed successfully",
@@ -191,7 +176,6 @@ Identify the candidate and generate the personalized interview JSON.
             greeting: aiData.greeting,
             introductionQuestion: aiData.introductionQuestion,
             questions: aiData.questions,
-            // Preserve extracted resume text
             text: resumeText,
         });
     }
@@ -202,21 +186,18 @@ Identify the candidate and generate the personalized interview JSON.
         console.error("Code:", error.code);
         console.error("Stack:", error.stack);
         console.error("==============================================");
-        // Groq authentication error
         if (error.status === 401 || error.status === 403) {
             return res.status(502).json({
                 success: false,
                 message: "AI authentication failed. Check your Groq API key.",
             });
         }
-        // Groq rate limit
         if (error.status === 429) {
             return res.status(503).json({
                 success: false,
                 message: "AI rate limit reached. Please try again later.",
             });
         }
-        // Groq server error
         if (error.status >= 500) {
             return res.status(502).json({
                 success: false,
@@ -228,14 +209,6 @@ Identify the candidate and generate the personalized interview JSON.
             message: "Resume processing failed",
             error: process.env.NODE_ENV === "development" ? error.message : undefined,
         });
-    }
-    finally {
-        // 11. Delete temporary uploaded PDF
-        if (req.file?.path) {
-            await fs.promises.unlink(req.file.path).catch((error) => {
-                console.error("Temporary PDF cleanup failed:", error.message);
-            });
-        }
     }
 };
 export { extractPDFText };
