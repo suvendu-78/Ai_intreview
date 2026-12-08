@@ -32,4 +32,4 @@ const SendEmail = async ({ email, otp }: SendEmailProps) => {
   });
 };
 
-export default SendEmail;
+export { SendEmail, transporter };

@@ -8,6 +8,7 @@ import {
   OTPsend,
   OTP_Verification,
   OTP_ttl,
+  Forget_Password,
 } from "../Controller/userController.js";
 
 import { extractPDFText } from "../Controller/pdfController.js";
@@ -36,5 +37,6 @@ Routers.route("/logout").post(logout);
 
 Routers.route("/otpgen").post(OTPsend);
 Routers.route("/OTP_Verification").post(OTP_Verification);
-Routers.route("OTP_ttl").post(OTP_ttl);
+Routers.route("/OTP_ttl").post(OTP_ttl);
+Routers.route("/Forget_Password ").post(Forget_Password);
 export default Routers;

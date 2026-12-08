@@ -12,7 +12,8 @@ import {
 import { pool } from "../DB/database.js";
 import redis from "../Redis_config/Redis.js";
 import { OTP_KEY } from "../Utils/redis_const.js";
-import SendEmail from "../Utils/sendmail.js";
+import { SendEmail, transporter } from "../Utils/sendmail.js";
+import crypto from "crypto";
 const Signup = Async(async (req: any, res: any) => {
   console.log(req.body);
   const { fullName, email, password } = req.body;
@@ -199,6 +200,107 @@ const OTP_ttl = async (req: any, res: any) => {
   });
 };
 
+const Forget_Password = Async(async (req: any, res: any) => {
+  const { email } = req.body;
+  if (!email) {
+    throw new ApiError(400, "Email is required");
+  }
+  const user = await pool.query(
+    `
+SELECT * FROM userdata WHERE email=$1`,
+    [email],
+  );
+  const info = user.rows.length;
+  if (info == 0) {
+    throw new ApiError(400, "user cloudnot found");
+  }
+
+  const resetToken = crypto.randomBytes(32).toString("hex");
+
+  // Hash token before storing in database
+  const hashedToken = crypto
+    .createHash("sha256")
+    .update(resetToken)
+    .digest("hex");
+
+  // Token expires after 15 minutes
+  const expiry = new Date(Date.now() + 15 * 60 * 1000);
+
+  // Store token in database
+  await pool.query(
+    `UPDATE userdata
+     SET reset_token = $1,
+         reset_token_expiry = $2
+     WHERE email = $3`,
+    [hashedToken, expiry, email],
+  );
+
+  // Reset password URL
+  const resetUrl = `${process.env.FRONTEND_URL}/ResetPassword/${resetToken}?email=${encodeURIComponent(email)}`;
+
+  await transporter.sendMail({
+    from: `Ai_Intreview${process.env.ADMIN_EMAIL}`,
+    to: email,
+    subject: "Reset Password email",
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto; padding: 30px; border: 1px solid #eee; border-radius: 12px;">
+
+        <h2 style="color: #155dfc;">Reset Your Password</h2>
+
+        <p>Hello,</p>
+
+        <p>
+          We received a request to reset your MockInterview account password.
+          Click the button below to create a new password.
+        </p>
+
+        <div style="text-align: center; margin: 35px 0;">
+          <a
+            href="${resetUrl}"
+            style="background: #155dfc; color: white; padding: 14px 28px; text-decoration: none; border-radius: 8px; font-weight: bold;"
+          >
+            Reset Password
+          </a>
+        </div>
+
+        <p>
+          This link will expire in <strong>15 minutes</strong>.
+        </p>
+
+        <p>
+          If you did not request a password reset, please ignore this email.
+        </p>
+
+        <hr style="border: none; border-top: 1px solid #eee; margin-top: 30px;" />
+
+        <p style="color: #888; font-size: 13px;">
+          © 2026 MockInterview. All rights reserved.
+        </p>
+
+      </div>
+    `,
+  });
+  res.status(200).json({
+    message: "successfully reset link send ",
+  });
+});
+
+const ResetPassword = Async(async (req: any, res: any) => {
+  const { email, newPassword, token } = req.body;
+
+  if (!email && !newPassword) {
+    throw new ApiError(400, "data are missing ");
+  }
+  const resetPassword = await Hashpassword(newPassword);
+  const user = await pool.query(
+    `UPDATE userdata SET password=$1 WHERE email=$2 `,
+    [resetPassword, email],
+  );
+  res.status(200).json({
+    message: "successfully reset Password",
+    data: user,
+  });
+});
 export {
   Signup,
   Login,
@@ -207,4 +309,5 @@ export {
   OTPsend,
   OTP_Verification,
   OTP_ttl,
+  Forget_Password,
 };
