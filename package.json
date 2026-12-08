@@ -17,8 +17,10 @@
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.5",
     "groq-sdk": "^1.6.0",
+    "ioredis": "^6.1.1",
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.5.0",
+    "nodemailer": "^10.6.4",
     "pdf-parse": "1.1.1",
     "pg": "^8.23.1"
   },
@@ -30,6 +32,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/multer": "^2.3.0",
     "@types/node": "^26.6.11",
+    "@types/nodemailer": "^8.0.2",
     "@types/pdf-parse": "^1.1.5",
     "@types/pg": "^8.23.1",
     "nodemon": "^3.1.14",

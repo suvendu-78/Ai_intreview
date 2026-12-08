@@ -5,6 +5,9 @@ import {
   Login,
   verification,
   logout,
+  OTPsend,
+  OTP_Verification,
+  OTP_ttl,
 } from "../Controller/userController.js";
 
 import { extractPDFText } from "../Controller/pdfController.js";
@@ -31,4 +34,7 @@ Routers.route("/EvaluateInterview").post(EvaluateInterview);
 Routers.get("/checkAuth", verification);
 Routers.route("/logout").post(logout);
 
+Routers.route("/otpgen").post(OTPsend);
+Routers.route("/OTP_Verification").post(OTP_Verification);
+Routers.route("OTP_ttl").post(OTP_ttl);
 export default Routers;

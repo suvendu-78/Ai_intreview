@@ -10,6 +10,9 @@ import {
   Refresh_token,
 } from "../Models/usermodel.js";
 import { pool } from "../DB/database.js";
+import redis from "../Redis_config/Redis.js";
+import { OTP_KEY } from "../Utils/redis_const.js";
+import SendEmail from "../Utils/sendmail.js";
 const Signup = Async(async (req: any, res: any) => {
   console.log(req.body);
   const { fullName, email, password } = req.body;
@@ -149,4 +152,59 @@ const logout = Async(async (req: any, res: any) => {
     message: "succesfully logout",
   });
 });
-export { Signup, Login, verification, logout };
+
+const OTPsend = Async(async (req: any, res: any) => {
+  const { email } = req.body;
+  const otp = Math.floor(100000 + Math.random() * 900000);
+  const otpdata = await redis.set(OTP_KEY(email), otp, "EX", 300);
+  // Send OTP to email
+  await SendEmail({
+    email,
+    otp,
+  });
+
+  return res.status(200).json({
+    success: true,
+    message: "OTP sent successfully",
+  });
+});
+
+const OTP_Verification = Async(async (req: any, res: any) => {
+  const { email, otp } = req.body;
+  const saveotp = await redis.get(OTP_KEY(email));
+
+  if (!saveotp) {
+    throw new ApiError(400, "OTP expiry");
+  }
+  if (saveotp != otp) {
+    throw new ApiError(400, "Invalid OTP");
+  }
+  if (otp == saveotp) {
+    return res.status(200).json({
+      success: true,
+      message: "successfully otp verirification",
+    });
+  }
+});
+
+const OTP_ttl = async (req: any, res: any) => {
+  const { email } = req.body;
+  const OTP_TTL = await redis.ttl(OTP_KEY(email));
+  if (!OTP_TTL) {
+    throw new ApiError(400, "OTP does not geenrate");
+  }
+  res.status(200).json({
+    message: "successfully get TTL",
+    data: OTP_TTL,
+  });
+};
+
+export {
+  Signup,
+  Login,
+  verification,
+  logout,
+  OTPsend,
+  OTP_Verification,
+  OTP_ttl,
+};
