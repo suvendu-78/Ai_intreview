@@ -319,6 +319,23 @@ const ResetPassword = Async(async (req: any, res: any) => {
     data: user,
   });
 });
+
+const userdata = Async(async (req: any, res: any) => {
+  const { email } = req.body;
+  if (!email) {
+    throw new ApiError(400, "email is missing");
+  }
+  const user = await pool.query(
+    `
+SELECT * FROM userdata WHERE email=$1`,
+    [email],
+  );
+  const info = user.rows[0];
+  res.status(200).json({
+    message: "successfully fetch the data",
+    data: info,
+  });
+});
 export {
   Signup,
   Login,
@@ -328,4 +345,6 @@ export {
   OTP_Verification,
   OTP_ttl,
   Forget_Password,
+  ResetPassword,
+  userdata,
 };
