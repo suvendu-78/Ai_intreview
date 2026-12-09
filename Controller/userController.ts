@@ -66,50 +66,57 @@ const Signup = Async(async (req: any, res: any) => {
 });
 
 const Login = Async(async (req: any, res: any) => {
-  const { email, password } = req.body;
-  console.log(req.body);
-  if (!email) {
-    throw new ApiError(400, "email is required!");
-  }
-  if (!password) {
-    throw new ApiError(400, "password is required!");
+  const { email, password, remember } = req.body;
+
+  if (!email || !password) {
+    throw new ApiError(400, "Email and password are required");
   }
 
   const userdata = await pool.query(
-    `
-  SELECT * FROM userdata WHERE email=$1`,
-    [email],
+    `SELECT id, fullname, email, password FROM userdata WHERE email = $1`,
+    [email.trim().toLowerCase()],
   );
-  const info = userdata.rows.length;
-  if (info == 0) {
-    throw new ApiError(400, "user is not present");
+
+  if (userdata.rows.length === 0) {
+    throw new ApiError(400, "User is not present");
   }
 
-  const isPasswordCorrect = await comapir_password(
-    password,
-    userdata.rows[0].password,
-  );
+  const user = userdata.rows[0];
+
+  const isPasswordCorrect = await comapir_password(password, user.password);
+
   if (!isPasswordCorrect) {
-    throw new ApiError(400, "password is not match");
+    throw new ApiError(400, "Password does not match");
   }
-  const accessToken = AccessToken(userdata.rows[0].id, userdata.rows[0].email);
 
-  res.cookie("accessToken", accessToken, {
+  // Generate actual JWT
+  const accessToken = await AccessToken(user.id, user.email);
+
+  const isProduction = process.env.NODE_ENV === "production";
+
+  const cookieOptions: any = {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
-    maxAge: 24 * 60 * 60 * 1000,
-  });
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
+    path: "/",
+  };
+
+  if (remember) {
+    cookieOptions.maxAge = 7 * 24 * 60 * 60 * 1000;
+  }
+
+  // Save authentication cookie
+  res.cookie("accessToken", accessToken, cookieOptions);
 
   return res.status(200).json(
     new ApiResponse(
       200,
       {
         user: {
-          id: userdata.rows[0].id,
-          email: userdata.rows[0].email,
+          id: user.id,
+          fullname: user.fullname,
+          email: user.email,
         },
-        accessToken,
       },
       "Login successful",
     ),
@@ -127,30 +134,34 @@ const verification = Async(async (req: any, res: any) => {
       });
     }
 
-    const decoded = jwt.verify(token, process.env.Access_token as string);
+    const decoded: any = jwt.verify(token, process.env.Access_token as string);
 
     return res.status(200).json({
       success: true,
-      message: "User logged in",
+      message: "User authenticated successfully",
       user: decoded,
     });
   } catch (error) {
     return res.status(401).json({
       success: false,
-      message: "User not logged in",
+      message: "Session expired. Please login again",
     });
   }
 });
 
 const logout = Async(async (req: any, res: any) => {
+  const isProduction = process.env.NODE_ENV === "production";
+
   res.clearCookie("accessToken", {
-    httponly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "lax",
+    httpOnly: true,
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
+    path: "/",
   });
-  res.status(200).json({
+
+  return res.status(200).json({
     success: true,
-    message: "succesfully logout",
+    message: "Successfully logged out",
   });
 });
 
@@ -172,20 +183,27 @@ const OTPsend = Async(async (req: any, res: any) => {
 
 const OTP_Verification = Async(async (req: any, res: any) => {
   const { email, otp } = req.body;
+
+  if (!email || !otp) {
+    throw new ApiError(400, "Email and OTP are required");
+  }
+
   const saveotp = await redis.get(OTP_KEY(email));
 
   if (!saveotp) {
-    throw new ApiError(400, "OTP expiry");
+    throw new ApiError(400, "OTP expired");
   }
-  if (saveotp != otp) {
+
+  if (String(saveotp) !== String(otp)) {
     throw new ApiError(400, "Invalid OTP");
   }
-  if (otp == saveotp) {
-    return res.status(200).json({
-      success: true,
-      message: "successfully otp verirification",
-    });
-  }
+
+  await redis.del(OTP_KEY(email));
+
+  return res.status(200).json({
+    success: true,
+    message: "OTP verified successfully",
+  });
 });
 
 const OTP_ttl = async (req: any, res: any) => {
