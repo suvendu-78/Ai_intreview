@@ -359,7 +359,7 @@ const extractPDFText = async (req: any, res: any) => {
 
     console.log("Resume extraction completed");
 
-    if (!process.env.GROQ_API_KEY) {
+    if (!process.env.AI_Api_key) {
       throw new Error("GROQ_API_KEY is missing from environment variables");
     }
 
