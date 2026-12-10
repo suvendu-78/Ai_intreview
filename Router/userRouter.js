@@ -1,5 +1,5 @@
 import express from "express";
-import { Signup, Login, verification, logout, OTPsend, OTP_Verification, OTP_ttl, Forget_Password, } from "../Controller/userController.js";
+import { Signup, Login, verification, logout, OTPsend, OTP_Verification, OTP_ttl, Forget_Password, userdata, } from "../Controller/userController.js";
 import { extractPDFText } from "../Controller/pdfController.js";
 import upload from "../Middlewire/multter.js";
 import { getVocalLabVoices, generateVocalLabSpeech, } from "../Controller/voicecontrolller.js";
@@ -16,6 +16,7 @@ Routers.route("/logout").post(logout);
 Routers.route("/otpgen").post(OTPsend);
 Routers.route("/OTP_Verification").post(OTP_Verification);
 Routers.route("/OTP_ttl").post(OTP_ttl);
-Routers.route("/Forget_Password ").post(Forget_Password);
+Routers.route("/Forget_Password").post(Forget_Password);
+Routers.route("/userdata").post(userdata);
 export default Routers;
 //# sourceMappingURL=userRouter.js.map
