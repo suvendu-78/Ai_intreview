@@ -371,14 +371,11 @@
 // });
 
 // export default EvaluateInterview;
+
 import Async from "../Utils/Async.js";
 import ApiError from "../Utils/ApiError.js";
 import ApiResponse from "../Utils/Apiresponse.js";
-import Groq from "groq-sdk";
-
-const groq = new Groq({
-  apiKey: process.env.AI_Api_key,
-});
+import groq from "../Utils/grog.js";
 
 const PASSING_SCORE = 6;
 const MAX_SCORE = 10;
@@ -409,12 +406,10 @@ interface AIEvaluation {
 const EvaluateInterview = Async(async (req: any, res: any) => {
   const { questionsAndAnswers, duration } = req.body;
 
-  // 1. Validate request
   if (!Array.isArray(questionsAndAnswers) || questionsAndAnswers.length === 0) {
     throw new ApiError(400, "Questions and answers are required!");
   }
 
-  // 2. Validate questions
   for (const item of questionsAndAnswers) {
     if (!item || typeof item.question !== "string" || !item.question.trim()) {
       throw new ApiError(
@@ -428,7 +423,6 @@ const EvaluateInterview = Async(async (req: any, res: any) => {
     }
   }
 
-  // 3. Prepare interview data
   const interviewData: InterviewQuestion[] = questionsAndAnswers.map(
     (item: InterviewQuestion, index: number) => ({
       questionNumber: item.questionNumber || index + 1,
@@ -437,7 +431,6 @@ const EvaluateInterview = Async(async (req: any, res: any) => {
     }),
   );
 
-  // 4. Create AI evaluation prompt
   const prompt = `
 You are an experienced technical interviewer.
 
@@ -497,8 +490,16 @@ The score must be an integer between 0 and 10.
 Return valid JSON only.
 `;
 
-  // 5. Call Groq AI
-  const completion = await groq.chat.completions.create({
+  if (!process.env.AI_Api_key?.trim()) {
+    throw new ApiError(
+      500,
+      "AI_Api_key is missing from environment variables.",
+    );
+  }
+
+  const groqClient = groq();
+
+  const completion = await groqClient.chat.completions.create({
     model: "openai/gpt-oss-120b",
     temperature: 0.2,
     response_format: {
@@ -517,13 +518,12 @@ Return valid JSON only.
     ],
   });
 
-  const aiResponse = completion.choices[0]?.message?.content;
+  const aiResponse = completion.choices?.[0]?.message?.content;
 
-  if (!aiResponse) {
+  if (typeof aiResponse !== "string" || !aiResponse.trim()) {
     throw new ApiError(500, "AI evaluation response is empty!");
   }
 
-  // 6. Parse AI response
   let evaluation: AIEvaluation;
 
   try {
@@ -538,7 +538,6 @@ Return valid JSON only.
     throw new ApiError(500, "AI did not return valid question evaluations.");
   }
 
-  // 7. Evaluate every supplied question
   const questionEvaluations = interviewData.map(
     (item: InterviewQuestion, index: number) => {
       const questionNumber = item.questionNumber || index + 1;
@@ -547,13 +546,11 @@ Return valid JSON only.
 
       const unanswered = !candidateAnswer.trim();
 
-      // Find the matching AI evaluation
       const feedback = evaluation.questionEvaluations?.find(
         (entry: AIQuestionEvaluation) =>
           Number(entry.questionNumber) === Number(questionNumber),
       );
 
-      // Validate AI score
       const aiScore = Number(feedback?.score);
 
       const score = unanswered
@@ -562,11 +559,9 @@ Return valid JSON only.
           ? Math.min(MAX_SCORE, Math.max(0, Math.round(aiScore)))
           : 0;
 
-      // Determine whether the answer satisfies the question
       const isSatisfied =
         !unanswered && Boolean(feedback) && score >= PASSING_SCORE;
 
-      // Determine status
       let status = "Incorrect";
 
       if (unanswered) {
@@ -579,33 +574,23 @@ Return valid JSON only.
 
       return {
         questionNumber,
-
         question: item.question,
-
         candidateAnswer,
-
         score,
-
         maxScore: MAX_SCORE,
-
         isSatisfied,
-
         status,
-
         feedback: unanswered
           ? "You did not answer this question."
           : feedback?.feedback || "Your answer needs further improvement.",
-
         missingConcepts: Array.isArray(feedback?.missingConcepts)
           ? feedback.missingConcepts
           : [],
-
         idealAnswer: feedback?.idealAnswer || "",
       };
     },
   );
 
-  // 8. Calculate total marks
   const totalObtained = questionEvaluations.reduce(
     (sum: number, item: any) => sum + item.score,
     0,
@@ -613,14 +598,12 @@ Return valid JSON only.
 
   const totalMarks = questionEvaluations.length * MAX_SCORE;
 
-  // 9. Calculate overall score
   const overallScore = Number(
     (totalObtained / questionEvaluations.length).toFixed(1),
   );
 
   const overallPercentage = Math.round((totalObtained / totalMarks) * 100);
 
-  // 10. Get unsatisfied and satisfied questions
   const unsatisfiedQuestions = questionEvaluations.filter(
     (item: any) => !item.isSatisfied,
   );
@@ -629,51 +612,29 @@ Return valid JSON only.
     (item: any) => item.isSatisfied,
   );
 
-  // 11. Prepare final response
   const result = {
     overallScore,
-
     maxOverallScore: MAX_SCORE,
-
     overallPercentage,
-
     totalObtained,
-
     totalMarks,
-
     passingScore: PASSING_SCORE,
-
     totalQuestions: questionEvaluations.length,
-
     answeredQuestions: questionEvaluations.filter((item: any) =>
       item.candidateAnswer.trim(),
     ).length,
-
     satisfiedCount: satisfiedQuestions.length,
-
     unsatisfiedCount: unsatisfiedQuestions.length,
-
     duration: duration || "Not provided",
-
     overallFeedback: evaluation.overallFeedback || "",
-
     strengths: evaluation.strengths || [],
-
     weaknesses: evaluation.weaknesses || [],
-
     recommendations: evaluation.recommendations || [],
-
-    // All questions with their individual evaluations
     questionEvaluations,
-
-    // Only questions that need improvement
     unsatisfiedQuestions,
-
-    // Only questions that satisfy the requirements
     satisfiedQuestions,
   };
 
-  // 12. Send response to frontend
   return res
     .status(200)
     .json(new ApiResponse(200, result, "Interview evaluated successfully!"));
