@@ -1,7 +1,7 @@
 import { createRequire } from "module";
 import groq from "../Utils/grog.js";
 const require = createRequire(import.meta.url);
-import pdf from "pdf-parse";
+const pdf = require("pdf-parse");
 const extractPDFText = async (req, res) => {
     try {
         if (!req.file) {
