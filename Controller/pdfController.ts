@@ -250,8 +250,29 @@
 
 // export { extractPDFText };
 
-import { PDFParse } from "pdf-parse";
+import PDFParser from "pdf2json";
 import groq from "../Utils/grog.js";
+
+const extractResumeText = (buffer: Buffer): Promise<string> => {
+  return new Promise((resolve, reject) => {
+    const parser = new PDFParser();
+
+    parser.on("pdfParser_dataError", (errorData: any) => {
+      reject(errorData.parserError || errorData);
+    });
+
+    parser.on("pdfParser_dataReady", () => {
+      try {
+        const extractedText = parser.getRawTextContent();
+        resolve(extractedText || "");
+      } catch (error) {
+        reject(error);
+      }
+    });
+
+    parser.parseBuffer(buffer);
+  });
+};
 
 const extractPDFText = async (req: any, res: any) => {
   try {
@@ -266,7 +287,7 @@ const extractPDFText = async (req: any, res: any) => {
     console.log("File size:", req.file.size);
     console.log("Mimetype:", req.file.mimetype);
 
-    const pdfBuffer = req.file.buffer;
+    const pdfBuffer: Buffer = req.file.buffer;
 
     if (!pdfBuffer || pdfBuffer.length === 0) {
       return res.status(400).json({
@@ -285,18 +306,11 @@ const extractPDFText = async (req: any, res: any) => {
     }
 
     let resumeText = "";
-    let parser: PDFParse | null = null;
 
     try {
-      parser = new PDFParse({
-        data: new Uint8Array(pdfBuffer),
-      });
+      resumeText = await extractResumeText(pdfBuffer);
 
-      const pdfData = await parser.getText();
-
-      resumeText = pdfData.text || "";
-
-      console.log("PDF extracted successfully");
+      console.log("PDF text extracted successfully");
       console.log("Extracted characters:", resumeText.length);
     } catch (pdfError: any) {
       console.error("PDF EXTRACTION ERROR:", pdfError);
@@ -304,14 +318,8 @@ const extractPDFText = async (req: any, res: any) => {
       return res.status(422).json({
         success: false,
         message:
-          "Unable to read this PDF. Please open it and save it again as a PDF, then upload it.",
+          "Unable to read this PDF. Please re-save your resume as PDF and upload it again.",
       });
-    } finally {
-      if (parser) {
-        await parser.destroy().catch((error: any) => {
-          console.error("PDF parser cleanup error:", error);
-        });
-      }
     }
 
     if (!resumeText.trim() || resumeText.trim().length < 50) {
@@ -322,7 +330,7 @@ const extractPDFText = async (req: any, res: any) => {
       });
     }
 
-    console.log("Extracted characters:", resumeText.length);
+    console.log("Resume extraction completed");
 
     if (!process.env.GROQ_API_KEY) {
       throw new Error("GROQ_API_KEY is missing from environment variables");
@@ -330,6 +338,7 @@ const extractPDFText = async (req: any, res: any) => {
 
     const completion = await groq.chat.completions.create({
       model: "openai/gpt-oss-120b",
+
       messages: [
         {
           role: "system",
@@ -413,8 +422,10 @@ Identify the candidate and generate the personalized interview JSON.
           `,
         },
       ],
+
       temperature: 0.3,
       max_completion_tokens: 3000,
+
       response_format: {
         type: "json_object",
       },
@@ -426,7 +437,7 @@ Identify the candidate and generate the personalized interview JSON.
       throw new Error("Groq returned an empty response");
     }
 
-    let aiData;
+    let aiData: any;
 
     try {
       aiData = JSON.parse(aiResponse);

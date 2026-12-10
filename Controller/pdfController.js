@@ -200,8 +200,26 @@
 //   }
 // };
 // export { extractPDFText };
-import { PDFParse } from "pdf-parse";
+import PDFParser from "pdf2json";
 import groq from "../Utils/grog.js";
+const extractResumeText = (buffer) => {
+    return new Promise((resolve, reject) => {
+        const parser = new PDFParser();
+        parser.on("pdfParser_dataError", (errorData) => {
+            reject(errorData.parserError || errorData);
+        });
+        parser.on("pdfParser_dataReady", () => {
+            try {
+                const extractedText = parser.getRawTextContent();
+                resolve(extractedText || "");
+            }
+            catch (error) {
+                reject(error);
+            }
+        });
+        parser.parseBuffer(buffer);
+    });
+};
 const extractPDFText = async (req, res) => {
     try {
         if (!req.file) {
@@ -228,29 +246,17 @@ const extractPDFText = async (req, res) => {
             });
         }
         let resumeText = "";
-        let parser = null;
         try {
-            parser = new PDFParse({
-                data: new Uint8Array(pdfBuffer),
-            });
-            const pdfData = await parser.getText();
-            resumeText = pdfData.text || "";
-            console.log("PDF extracted successfully");
+            resumeText = await extractResumeText(pdfBuffer);
+            console.log("PDF text extracted successfully");
             console.log("Extracted characters:", resumeText.length);
         }
         catch (pdfError) {
             console.error("PDF EXTRACTION ERROR:", pdfError);
             return res.status(422).json({
                 success: false,
-                message: "Unable to read this PDF. Please open it and save it again as a PDF, then upload it.",
+                message: "Unable to read this PDF. Please re-save your resume as PDF and upload it again.",
             });
-        }
-        finally {
-            if (parser) {
-                await parser.destroy().catch((error) => {
-                    console.error("PDF parser cleanup error:", error);
-                });
-            }
         }
         if (!resumeText.trim() || resumeText.trim().length < 50) {
             return res.status(400).json({
@@ -258,7 +264,7 @@ const extractPDFText = async (req, res) => {
                 message: "Could not extract sufficient text. Please upload a readable, text-based resume PDF.",
             });
         }
-        console.log("Extracted characters:", resumeText.length);
+        console.log("Resume extraction completed");
         if (!process.env.GROQ_API_KEY) {
             throw new Error("GROQ_API_KEY is missing from environment variables");
         }
