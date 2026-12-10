@@ -250,42 +250,58 @@
 
 // export { extractPDFText };
 
-import PDFParser from "pdf2json";
+import { createRequire } from "module";
 import groq from "../Utils/grog.js";
 
-const extractResumeText = (buffer: Buffer): Promise<string> => {
-  return new Promise((resolve, reject) => {
-    try {
-      const standaloneBuffer = Buffer.alloc(buffer.length);
-      buffer.copy(standaloneBuffer);
+const require = createRequire(import.meta.url);
+const pdfjsLib = require("pdfjs-dist/legacy/build/pdf.js");
 
-      console.log("Original buffer offset:", buffer.byteOffset);
-      console.log("Standalone buffer offset:", standaloneBuffer.byteOffset);
-      console.log(
-        "Standalone buffer size:",
-        standaloneBuffer.buffer.byteLength,
-      );
+const extractResumeText = async (buffer: Buffer): Promise<string> => {
+  const pdfData = new Uint8Array(
+    buffer.buffer,
+    buffer.byteOffset,
+    buffer.byteLength,
+  );
 
-      const parser = new PDFParser();
-
-      parser.on("pdfParser_dataError", (errorData: any) => {
-        reject(errorData.parserError || errorData);
-      });
-
-      parser.on("pdfParser_dataReady", () => {
-        try {
-          const extractedText = parser.getRawTextContent();
-          resolve(extractedText || "");
-        } catch (error) {
-          reject(error);
-        }
-      });
-
-      parser.parseBuffer(standaloneBuffer);
-    } catch (error) {
-      reject(error);
-    }
+  const loadingTask = pdfjsLib.getDocument({
+    data: pdfData,
+    useSystemFonts: true,
+    isEvalSupported: false,
+    disableFontFace: true,
   });
+
+  let pdfDocument: any = null;
+
+  try {
+    pdfDocument = await loadingTask.promise;
+
+    console.log("PDF pages:", pdfDocument.numPages);
+
+    const extractedPages: string[] = [];
+
+    for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber++) {
+      const page = await pdfDocument.getPage(pageNumber);
+      const content = await page.getTextContent();
+
+      const pageText = content.items
+        .map((item: any) => {
+          return typeof item.str === "string" ? item.str : "";
+        })
+        .join(" ");
+
+      extractedPages.push(pageText);
+
+      console.log(`Page ${pageNumber} extracted`);
+    }
+
+    return extractedPages.join("\n");
+  } finally {
+    if (pdfDocument) {
+      await pdfDocument.destroy();
+    } else {
+      await loadingTask.destroy();
+    }
+  }
 };
 
 const extractPDFText = async (req: any, res: any) => {
@@ -332,7 +348,7 @@ const extractPDFText = async (req: any, res: any) => {
       return res.status(422).json({
         success: false,
         message:
-          "Unable to read this PDF. Please re-save your resume as PDF and upload it again.",
+          "Unable to extract text from this PDF. Please upload a readable resume PDF.",
       });
     }
 
