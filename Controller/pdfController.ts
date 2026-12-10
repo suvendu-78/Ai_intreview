@@ -255,22 +255,36 @@ import groq from "../Utils/grog.js";
 
 const extractResumeText = (buffer: Buffer): Promise<string> => {
   return new Promise((resolve, reject) => {
-    const parser = new PDFParser();
+    try {
+      const standaloneBuffer = Buffer.alloc(buffer.length);
+      buffer.copy(standaloneBuffer);
 
-    parser.on("pdfParser_dataError", (errorData: any) => {
-      reject(errorData.parserError || errorData);
-    });
+      console.log("Original buffer offset:", buffer.byteOffset);
+      console.log("Standalone buffer offset:", standaloneBuffer.byteOffset);
+      console.log(
+        "Standalone buffer size:",
+        standaloneBuffer.buffer.byteLength,
+      );
 
-    parser.on("pdfParser_dataReady", () => {
-      try {
-        const extractedText = parser.getRawTextContent();
-        resolve(extractedText || "");
-      } catch (error) {
-        reject(error);
-      }
-    });
+      const parser = new PDFParser();
 
-    parser.parseBuffer(buffer);
+      parser.on("pdfParser_dataError", (errorData: any) => {
+        reject(errorData.parserError || errorData);
+      });
+
+      parser.on("pdfParser_dataReady", () => {
+        try {
+          const extractedText = parser.getRawTextContent();
+          resolve(extractedText || "");
+        } catch (error) {
+          reject(error);
+        }
+      });
+
+      parser.parseBuffer(standaloneBuffer);
+    } catch (error) {
+      reject(error);
+    }
   });
 };
 
