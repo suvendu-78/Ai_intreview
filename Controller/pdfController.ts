@@ -359,11 +359,14 @@ const extractPDFText = async (req: any, res: any) => {
 
     console.log("Resume extraction completed");
 
-    if (!process.env.AI_Api_key) {
-      throw new Error("GROQ_API_KEY is missing from environment variables");
+    if (!process.env.AI_Api_key?.trim()) {
+      throw new Error(
+        "AI_Api_key is missing or empty in environment variables",
+      );
     }
+    const groqClient = groq();
 
-    const completion = await groq.chat.completions.create({
+    const completion = await groqClient.chat.completions.create({
       model: "openai/gpt-oss-120b",
 
       messages: [
