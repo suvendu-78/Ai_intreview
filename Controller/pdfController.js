@@ -204,6 +204,8 @@ import { createRequire } from "module";
 import groq from "../Utils/grog.js";
 const require = createRequire(import.meta.url);
 const pdfjsLib = require("pdfjs-dist/legacy/build/pdf.js");
+const pdfWorkerPath = require.resolve("pdfjs-dist/legacy/build/pdf.worker.js");
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerPath;
 const extractResumeText = async (buffer) => {
     const pdfData = new Uint8Array(buffer);
     const loadingTask = pdfjsLib.getDocument({
