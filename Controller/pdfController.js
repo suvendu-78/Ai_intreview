@@ -1,7 +1,7 @@
 import { createRequire } from "module";
 import groq from "../Utils/grog.js";
 const require = createRequire(import.meta.url);
-const pdf = require("pdf-parse");
+import pdf from "pdf-parse";
 const extractPDFText = async (req, res) => {
     try {
         if (!req.file) {
@@ -10,6 +10,7 @@ const extractPDFText = async (req, res) => {
                 message: "Please upload a PDF file",
             });
         }
+        console.log(req.body);
         console.log("Resume upload started:", req.file.originalname);
         const pdfBuffer = req.file.buffer;
         if (!pdfBuffer || pdfBuffer.length === 0) {
