@@ -257,11 +257,7 @@ const require = createRequire(import.meta.url);
 const pdfjsLib = require("pdfjs-dist/legacy/build/pdf.js");
 
 const extractResumeText = async (buffer: Buffer): Promise<string> => {
-  const pdfData = new Uint8Array(
-    buffer.buffer,
-    buffer.byteOffset,
-    buffer.byteLength,
-  );
+  const pdfData = new Uint8Array(buffer);
 
   const loadingTask = pdfjsLib.getDocument({
     data: pdfData,
@@ -284,9 +280,7 @@ const extractResumeText = async (buffer: Buffer): Promise<string> => {
       const content = await page.getTextContent();
 
       const pageText = content.items
-        .map((item: any) => {
-          return typeof item.str === "string" ? item.str : "";
-        })
+        .map((item: any) => (typeof item.str === "string" ? item.str : ""))
         .join(" ");
 
       extractedPages.push(pageText);
@@ -461,9 +455,9 @@ Identify the candidate and generate the personalized interview JSON.
       },
     });
 
-    const aiResponse = completion.choices[0]?.message?.content;
+    const aiResponse = completion.choices?.[0]?.message?.content;
 
-    if (!aiResponse) {
+    if (typeof aiResponse !== "string" || !aiResponse.trim()) {
       throw new Error("Groq returned an empty response");
     }
 

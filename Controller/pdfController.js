@@ -205,7 +205,7 @@ import groq from "../Utils/grog.js";
 const require = createRequire(import.meta.url);
 const pdfjsLib = require("pdfjs-dist/legacy/build/pdf.js");
 const extractResumeText = async (buffer) => {
-    const pdfData = new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength);
+    const pdfData = new Uint8Array(buffer);
     const loadingTask = pdfjsLib.getDocument({
         data: pdfData,
         useSystemFonts: true,
@@ -221,9 +221,7 @@ const extractResumeText = async (buffer) => {
             const page = await pdfDocument.getPage(pageNumber);
             const content = await page.getTextContent();
             const pageText = content.items
-                .map((item) => {
-                return typeof item.str === "string" ? item.str : "";
-            })
+                .map((item) => (typeof item.str === "string" ? item.str : ""))
                 .join(" ");
             extractedPages.push(pageText);
             console.log(`Page ${pageNumber} extracted`);
@@ -378,8 +376,8 @@ Identify the candidate and generate the personalized interview JSON.
                 type: "json_object",
             },
         });
-        const aiResponse = completion.choices[0]?.message?.content;
-        if (!aiResponse) {
+        const aiResponse = completion.choices?.[0]?.message?.content;
+        if (typeof aiResponse !== "string" || !aiResponse.trim()) {
             throw new Error("Groq returned an empty response");
         }
         let aiData;
