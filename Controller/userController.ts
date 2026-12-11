@@ -501,7 +501,7 @@ const OTPsend = Async(async (req: any, res: any) => {
   }
 
   const otp = Math.floor(100000 + Math.random() * 900000);
-
+  console.log(otp);
   await redis.set(OTP_KEY(normalizedEmail), String(otp), "EX", 300);
 
   await SendEmail({
