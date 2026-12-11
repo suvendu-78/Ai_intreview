@@ -699,7 +699,7 @@ const ResetPassword = Async(async (req: any, res: any) => {
 
 const userdata = Async(async (req: any, res: any) => {
   const { email } = req.body;
-
+  console.log(email);
   if (!email) {
     throw new ApiError(400, "Email is required");
   }
@@ -716,7 +716,7 @@ const userdata = Async(async (req: any, res: any) => {
   if (user.rows.length === 0) {
     throw new ApiError(404, "User not found");
   }
-
+  console.log(user.rows[0]);
   return res.status(200).json({
     success: true,
     message: "Successfully fetched user data",
