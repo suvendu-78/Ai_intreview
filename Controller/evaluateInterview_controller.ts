@@ -371,7 +371,9 @@ IMPORTANT RULES:
 - Give constructive and specific feedback.
 - Identify missing concepts.
 - Provide an ideal answer for every question.
-- Return valid JSON only.
+- Return ONLY a valid JSON object.
+- Do not use Markdown or code fences.
+- Do not include explanations outside the JSON object.
 
 QUESTIONS AND ANSWERS:
 
@@ -408,14 +410,15 @@ Return valid JSON only.
   const completion = await groqClient.chat.completions.create({
     model: "openai/gpt-oss-120b",
     temperature: 0.2,
-    response_format: {
-      type: "json_object",
-    },
     messages: [
       {
         role: "system",
-        content:
-          "You are a professional technical interviewer. Return valid JSON only.",
+        content: `
+You are a professional technical interviewer.
+Return ONLY a valid JSON object.
+Do not use Markdown or code fences.
+Do not write anything outside JSON.
+        `,
       },
       {
         role: "user",
@@ -430,17 +433,34 @@ Return valid JSON only.
     throw new ApiError(500, "AI evaluation response is empty!");
   }
 
-  // 7. Parse AI response
+  // 7. Parse AI response safely
   let evaluation: AIEvaluation;
 
   try {
-    evaluation = JSON.parse(aiResponse);
+    const cleanedResponse = aiResponse
+      .trim()
+      .replace(/^```json\s*/i, "")
+      .replace(/^```\s*/i, "")
+      .replace(/\s*```$/i, "");
+
+    const startIndex = cleanedResponse.indexOf("{");
+    const endIndex = cleanedResponse.lastIndexOf("}");
+
+    if (startIndex === -1 || endIndex === -1) {
+      throw new Error("JSON object not found in AI response");
+    }
+
+    const jsonString = cleanedResponse.slice(startIndex, endIndex + 1);
+
+    evaluation = JSON.parse(jsonString);
   } catch (error) {
     console.error("AI JSON parsing error:", error);
-    throw new ApiError(500, "Invalid AI evaluation response!");
+    console.error("AI raw response:", aiResponse);
+
+    throw new ApiError(500, "AI returned an invalid evaluation response!");
   }
 
-  if (!Array.isArray(evaluation.questionEvaluations)) {
+  if (!evaluation || !Array.isArray(evaluation.questionEvaluations)) {
     throw new ApiError(500, "AI did not return valid question evaluations.");
   }
 
@@ -535,15 +555,19 @@ Return valid JSON only.
     duration: duration || "Not provided",
     interviewDate,
     overallFeedback: evaluation.overallFeedback || "",
-    strengths: evaluation.strengths || [],
-    weaknesses: evaluation.weaknesses || [],
-    recommendations: evaluation.recommendations || [],
+    strengths: Array.isArray(evaluation.strengths) ? evaluation.strengths : [],
+    weaknesses: Array.isArray(evaluation.weaknesses)
+      ? evaluation.weaknesses
+      : [],
+    recommendations: Array.isArray(evaluation.recommendations)
+      ? evaluation.recommendations
+      : [],
     questionEvaluations,
     unsatisfiedQuestions,
     satisfiedQuestions,
   };
 
-  // 11. Save ONLY 5-column data in PostgreSQL
+  // 11. Save ONLY five-column data in PostgreSQL
   const savedResult = await pool.query(
     `
       INSERT INTO public.user_result (
