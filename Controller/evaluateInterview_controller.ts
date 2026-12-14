@@ -302,7 +302,7 @@ interface AIEvaluation {
 
 const EvaluateInterview = Async(async (req: any, res: any) => {
   const { questionsAndAnswers, duration } = req.body;
-
+  console.log(req.body);
   if (!Array.isArray(questionsAndAnswers) || questionsAndAnswers.length === 0) {
     throw new ApiError(400, "Questions and answers are required!");
   }
