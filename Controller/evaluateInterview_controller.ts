@@ -301,15 +301,11 @@ interface AIEvaluation {
 }
 
 const EvaluateInterview = Async(async (req: any, res: any) => {
-  const { questionsAndAnswers, duration } = req.body;
-  console.log(req.body);
-  if (!Array.isArray(questionsAndAnswers) || questionsAndAnswers.length === 0) {
-    throw new ApiError(400, "Questions and answers are required!");
-  }
+  const { questionsAndAnswers, duration, user } = req.body;
 
-  const { user } = req.body;
-
+  // 1. Validate user
   if (
+    !user ||
     typeof user.email !== "string" ||
     !user.email.trim() ||
     typeof user.name !== "string" ||
@@ -318,27 +314,31 @@ const EvaluateInterview = Async(async (req: any, res: any) => {
     throw new ApiError(400, "User email and name are required!");
   }
 
+  // 2. Validate questions
+  if (!Array.isArray(questionsAndAnswers) || questionsAndAnswers.length === 0) {
+    throw new ApiError(400, "Questions and answers are required!");
+  }
+
   for (const item of questionsAndAnswers) {
     if (!item || typeof item.question !== "string" || !item.question.trim()) {
-      throw new ApiError(
-        400,
-        "Every interview question must contain a valid question.",
-      );
+      throw new ApiError(400, "Every question must be valid.");
     }
 
     if (item.answer !== undefined && typeof item.answer !== "string") {
-      throw new ApiError(400, "Every interview answer must be a string.");
+      throw new ApiError(400, "Every answer must be a string.");
     }
   }
 
+  // 3. Prepare interview data
   const interviewData: InterviewQuestion[] = questionsAndAnswers.map(
     (item: InterviewQuestion, index: number) => ({
       questionNumber: item.questionNumber || index + 1,
-      question: item.question,
-      answer: item.answer || "",
+      question: item.question.trim(),
+      answer: item.answer?.trim() || "",
     }),
   );
 
+  // 4. Check API key
   if (!process.env.AI_Api_key?.trim()) {
     throw new ApiError(
       500,
@@ -346,36 +346,27 @@ const EvaluateInterview = Async(async (req: any, res: any) => {
     );
   }
 
+  // 5. Generate AI evaluation
   const prompt = `
 You are an experienced technical interviewer.
 
-Evaluate the candidate's answers for a technical interview.
+Evaluate the candidate's answers fairly.
+The candidate may be a fresher.
 
-The candidate may be a fresher. Evaluate fairly.
+EVALUATION RULES:
+1. Evaluate every question individually.
+2. Return exactly one evaluation for every question.
+3. Give an integer score between 0 and 10.
+4. Unanswered questions must receive score 0.
+5. Do not assume knowledge not demonstrated.
+6. Do not reward irrelevant answers.
+7. Evaluate technical understanding, not grammar or accent.
+8. Give specific constructive feedback.
+9. Mention missing concepts.
+10. Provide an ideal answer for every question.
+11. Return valid JSON only.
 
-EVALUATION CRITERIA:
-1. Technical correctness
-2. Understanding of the concept
-3. Relevance to the question
-4. Problem-solving ability
-5. Clarity of explanation
-
-IMPORTANT RULES:
-- Evaluate every question individually.
-- Return exactly one evaluation for every supplied question.
-- Give each answer an integer score from 0 to 10.
-- Do not give marks for unanswered questions.
-- An unanswered question must receive a score of 0.
-- Do not assume knowledge that the candidate has not demonstrated.
-- Do not reward irrelevant answers.
-- Evaluate spoken answers based on their technical meaning.
-- Do not evaluate based on grammar or accent alone.
-- Give constructive and specific feedback.
-- Identify concepts missing from each answer.
-- Provide an improved ideal answer for every question.
-- Return only valid JSON.
-
-INTERVIEW QUESTIONS AND ANSWERS:
+QUESTIONS AND ANSWERS:
 
 ${JSON.stringify(interviewData, null, 2)}
 
@@ -398,9 +389,8 @@ RETURN THIS JSON STRUCTURE:
   ]
 }
 
-Return one question evaluation for every supplied question.
-Use the supplied questionNumber values.
-The score must be an integer between 0 and 10.
+Return one evaluation for every supplied question.
+Use the original questionNumber values.
 Return valid JSON only.
 `;
 
@@ -444,10 +434,12 @@ Return valid JSON only.
     throw new ApiError(500, "AI did not return valid question evaluations.");
   }
 
+  // 6. Match AI evaluation with original questions
   const questionEvaluations = interviewData.map(
     (item: InterviewQuestion, index: number) => {
       const questionNumber = item.questionNumber || index + 1;
       const candidateAnswer = item.answer || "";
+
       const unanswered = !candidateAnswer.trim();
 
       const feedback = evaluation.questionEvaluations?.find(
@@ -495,6 +487,7 @@ Return valid JSON only.
     },
   );
 
+  // 7. Calculate result
   const totalObtained = questionEvaluations.reduce(
     (sum: number, item: any) => sum + item.score,
     0,
@@ -516,8 +509,8 @@ Return valid JSON only.
     (item: any) => item.isSatisfied,
   );
 
-  const answeredQuestions = questionEvaluations.filter((item: any) =>
-    item.candidateAnswer.trim(),
+  const answeredQuestions = questionEvaluations.filter(
+    (item: any) => item.candidateAnswer.trim().length > 0,
   ).length;
 
   const interviewDate = new Date();
@@ -544,11 +537,10 @@ Return valid JSON only.
     satisfiedQuestions,
   };
 
-  // Save complete interview result in PostgreSQL
-
+  // 8. Save result in PostgreSQL
   const savedResult = await pool.query(
     `
-      INSERT INTO user_result (
+      INSERT INTO public.user_result (
         email,
         name,
         result,
@@ -561,7 +553,7 @@ Return valid JSON only.
         created_at
       )
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
-      RETURNING *
+      RETURNING id, created_at
     `,
     [
       user.email.trim(),
@@ -577,6 +569,7 @@ Return valid JSON only.
     ],
   );
 
+  // 9. Send response
   return res.status(200).json(
     new ApiResponse(
       200,
