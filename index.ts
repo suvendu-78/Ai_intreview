@@ -18,14 +18,14 @@ dotenv.config();
 import App from "./App.js";
 import { DataBase } from "./DB/database.js";
 import { Userdata } from "./Models/usermodel.js";
-
+import { user_result } from "./Models/Result_user.js";
 const PORT = Number(process.env.PORT) || 8000;
 
 const startServer = async () => {
   try {
     await DataBase();
     await Userdata();
-
+    await user_result();
     App.listen(PORT, "0.0.0.0", () => {
       console.log(`Server running on port ${PORT}`);
     });
