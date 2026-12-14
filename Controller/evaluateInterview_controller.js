@@ -244,7 +244,7 @@ const EvaluateInterview = Async(async (req, res) => {
     }
     for (const item of questionsAndAnswers) {
         if (!item || typeof item.question !== "string" || !item.question.trim()) {
-            throw new ApiError(400, "Every question must be valid.");
+            throw new ApiError(400, "Every interview question must be valid.");
         }
         if (item.answer !== undefined && typeof item.answer !== "string") {
             throw new ApiError(400, "Every answer must be a string.");
@@ -252,7 +252,7 @@ const EvaluateInterview = Async(async (req, res) => {
     }
     // 3. Prepare interview data
     const interviewData = questionsAndAnswers.map((item, index) => ({
-        questionNumber: item.questionNumber || index + 1,
+        questionNumber: Number(item.questionNumber) || index + 1,
         question: item.question.trim(),
         answer: item.answer?.trim() || "",
     }));
@@ -260,25 +260,32 @@ const EvaluateInterview = Async(async (req, res) => {
     if (!process.env.AI_Api_key?.trim()) {
         throw new ApiError(500, "AI_Api_key is missing from environment variables.");
     }
-    // 5. Generate AI evaluation
+    // 5. AI evaluation prompt
     const prompt = `
 You are an experienced technical interviewer.
 
 Evaluate the candidate's answers fairly.
 The candidate may be a fresher.
 
-EVALUATION RULES:
-1. Evaluate every question individually.
-2. Return exactly one evaluation for every question.
-3. Give an integer score between 0 and 10.
-4. Unanswered questions must receive score 0.
-5. Do not assume knowledge not demonstrated.
-6. Do not reward irrelevant answers.
-7. Evaluate technical understanding, not grammar or accent.
-8. Give specific constructive feedback.
-9. Mention missing concepts.
-10. Provide an ideal answer for every question.
-11. Return valid JSON only.
+EVALUATION CRITERIA:
+1. Technical correctness.
+2. Understanding of the concept.
+3. Relevance to the question.
+4. Problem-solving ability.
+5. Clarity of explanation.
+
+IMPORTANT RULES:
+- Evaluate every question individually.
+- Return exactly one evaluation for every question.
+- Give each answer an integer score between 0 and 10.
+- Unanswered questions must receive score 0.
+- Do not assume knowledge not demonstrated.
+- Do not reward irrelevant answers.
+- Evaluate technical meaning, not grammar or accent.
+- Give constructive and specific feedback.
+- Identify missing concepts.
+- Provide an ideal answer for every question.
+- Return valid JSON only.
 
 QUESTIONS AND ANSWERS:
 
@@ -304,9 +311,11 @@ RETURN THIS JSON STRUCTURE:
 }
 
 Return one evaluation for every supplied question.
-Use the original questionNumber values.
+Use the supplied questionNumber values.
+Scores must be integers between 0 and 10.
 Return valid JSON only.
 `;
+    // 6. Call Groq AI
     const groqClient = groq();
     const completion = await groqClient.chat.completions.create({
         model: "openai/gpt-oss-120b",
@@ -317,7 +326,7 @@ Return valid JSON only.
         messages: [
             {
                 role: "system",
-                content: "You are a professional technical interview evaluator. Return valid JSON only.",
+                content: "You are a professional technical interviewer. Return valid JSON only.",
             },
             {
                 role: "user",
@@ -329,6 +338,7 @@ Return valid JSON only.
     if (typeof aiResponse !== "string" || !aiResponse.trim()) {
         throw new ApiError(500, "AI evaluation response is empty!");
     }
+    // 7. Parse AI response
     let evaluation;
     try {
         evaluation = JSON.parse(aiResponse);
@@ -340,12 +350,11 @@ Return valid JSON only.
     if (!Array.isArray(evaluation.questionEvaluations)) {
         throw new ApiError(500, "AI did not return valid question evaluations.");
     }
-    // 6. Match AI evaluation with original questions
-    const questionEvaluations = interviewData.map((item, index) => {
-        const questionNumber = item.questionNumber || index + 1;
-        const candidateAnswer = item.answer || "";
+    // 8. Evaluate individual questions
+    const questionEvaluations = interviewData.map((item) => {
+        const candidateAnswer = item.answer;
         const unanswered = !candidateAnswer.trim();
-        const feedback = evaluation.questionEvaluations?.find((entry) => Number(entry.questionNumber) === Number(questionNumber));
+        const feedback = evaluation.questionEvaluations?.find((entry) => Number(entry.questionNumber) === Number(item.questionNumber));
         const aiScore = Number(feedback?.score);
         const score = unanswered
             ? 0
@@ -364,7 +373,7 @@ Return valid JSON only.
             status = "Partially Correct";
         }
         return {
-            questionNumber,
+            questionNumber: item.questionNumber,
             question: item.question,
             candidateAnswer,
             score,
@@ -380,15 +389,17 @@ Return valid JSON only.
             idealAnswer: feedback?.idealAnswer || "",
         };
     });
-    // 7. Calculate result
+    // 9. Calculate overall result
+    const totalQuestions = questionEvaluations.length;
     const totalObtained = questionEvaluations.reduce((sum, item) => sum + item.score, 0);
-    const totalMarks = questionEvaluations.length * MAX_SCORE;
-    const overallScore = Number((totalObtained / questionEvaluations.length).toFixed(1));
+    const totalMarks = totalQuestions * MAX_SCORE;
+    const overallScore = Number((totalObtained / totalQuestions).toFixed(1));
     const overallPercentage = Math.round((totalObtained / totalMarks) * 100);
-    const unsatisfiedQuestions = questionEvaluations.filter((item) => !item.isSatisfied);
     const satisfiedQuestions = questionEvaluations.filter((item) => item.isSatisfied);
+    const unsatisfiedQuestions = questionEvaluations.filter((item) => !item.isSatisfied);
     const answeredQuestions = questionEvaluations.filter((item) => item.candidateAnswer.trim().length > 0).length;
     const interviewDate = new Date();
+    // 10. Complete evaluation response
     const result = {
         overallScore,
         maxOverallScore: MAX_SCORE,
@@ -396,7 +407,7 @@ Return valid JSON only.
         totalObtained,
         totalMarks,
         passingScore: PASSING_SCORE,
-        totalQuestions: questionEvaluations.length,
+        totalQuestions,
         answeredQuestions,
         satisfiedCount: satisfiedQuestions.length,
         unsatisfiedCount: unsatisfiedQuestions.length,
@@ -410,35 +421,18 @@ Return valid JSON only.
         unsatisfiedQuestions,
         satisfiedQuestions,
     };
-    // 8. Save result in PostgreSQL
+    // 11. Save ONLY 5-column data in PostgreSQL
     const savedResult = await pool.query(`
       INSERT INTO public.user_result (
         email,
         name,
         result,
-        total_obtained,
-        total_marks,
-        total_questions,
-        answered_questions,
-        duration,
-        evaluation,
         created_at
       )
-      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
-      RETURNING id, created_at
-    `, [
-        user.email.trim(),
-        user.name.trim(),
-        overallScore,
-        totalObtained,
-        totalMarks,
-        questionEvaluations.length,
-        answeredQuestions,
-        duration || "Not provided",
-        JSON.stringify(result),
-        interviewDate,
-    ]);
-    // 9. Send response
+      VALUES ($1, $2, $3, $4)
+      RETURNING id, email, name, result, created_at;
+    `, [user.email.trim(), user.name.trim(), overallScore, interviewDate]);
+    // 12. Return complete evaluation
     return res.status(200).json(new ApiResponse(200, {
         ...result,
         databaseId: savedResult.rows[0].id,
