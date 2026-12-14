@@ -307,13 +307,13 @@ const EvaluateInterview = Async(async (req: any, res: any) => {
     throw new ApiError(400, "Questions and answers are required!");
   }
 
-  const { email, name } = req.body;
+  const { user } = req.body;
 
   if (
-    typeof email !== "string" ||
-    !email.trim() ||
-    typeof name !== "string" ||
-    !name.trim()
+    typeof user.email !== "string" ||
+    !user.email.trim() ||
+    typeof user.name !== "string" ||
+    !user.name.trim()
   ) {
     throw new ApiError(400, "User email and name are required!");
   }
@@ -564,8 +564,8 @@ Return valid JSON only.
       RETURNING *
     `,
     [
-      email.trim(),
-      name.trim(),
+      user.email.trim(),
+      user.name.trim(),
       overallScore,
       totalObtained,
       totalMarks,

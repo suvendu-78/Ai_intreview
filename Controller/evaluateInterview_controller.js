@@ -234,11 +234,11 @@ const EvaluateInterview = Async(async (req, res) => {
     if (!Array.isArray(questionsAndAnswers) || questionsAndAnswers.length === 0) {
         throw new ApiError(400, "Questions and answers are required!");
     }
-    const { email, name } = req.body;
-    if (typeof email !== "string" ||
-        !email.trim() ||
-        typeof name !== "string" ||
-        !name.trim()) {
+    const { user } = req.body;
+    if (typeof user.email !== "string" ||
+        !user.email.trim() ||
+        typeof user.name !== "string" ||
+        !user.name.trim()) {
         throw new ApiError(400, "User email and name are required!");
     }
     for (const item of questionsAndAnswers) {
@@ -432,8 +432,8 @@ Return valid JSON only.
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
       RETURNING *
     `, [
-        email.trim(),
-        name.trim(),
+        user.email.trim(),
+        user.name.trim(),
         overallScore,
         totalObtained,
         totalMarks,
